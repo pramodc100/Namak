@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Namak, a daily salt tracker</title>
+<meta name="claude:search" content="A salt intake tracker. Tap dishes as you eat, see today's grams of salt against a 5 g limit, and compare weekly and monthly averages. Includes editable vegetarian Indian dishes and backup.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f4;--card:#fff;--ink:#17303a;--mute:#566b75;--line:#cfdae0;--ok:#1f7a68;--hot:#b3362b;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1c22;--card:#172a32;--ink:#e8f1f4;--mute:#9db3bd;--line:#2c434d;--ok:#5cc7ae;--hot:#ff8578;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1c22;--card:#172a32;--ink:#e8f1f4;--mute:#9db3bd;--line:#2c434d;--ok:#5cc7ae;--hot:#ff8578;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:1rem}
+nav{display:flex;gap:.25rem;border-bottom:1px solid var(--line);margin-bottom:1rem}
+button,input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.55rem .7rem;max-width:100%}
+button{cursor:pointer}nav button{flex:1;border:0;background:none;border-radius:0}
+nav button[aria-pressed=true]{border-bottom:3px solid var(--ink);font-weight:700}
+.big{font-size:3.5rem;font-weight:700;line-height:1}
+.gauge{height:1.4rem;background:var(--card);border:1px solid var(--line);border-radius:4px 2rem 2rem 4px;overflow:hidden;margin:.6rem 0}
+.gauge i{display:block;height:100%}
+h2{font-size:1.1rem;margin:1.5rem 0 .5rem}
+.chips{display:flex;flex-wrap:wrap;gap:.4rem}
+.row{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.45rem 0;border-bottom:1px solid var(--line)}
+.row span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.bar{height:.6rem;border-radius:3px;margin-top:.25rem}
+small,.m{color:var(--mute)}label{display:block;margin:.5rem 0}
+textarea{width:100%;height:6rem}
+</style>
+</head>
+<body><main>
+<nav></nav><p id="warn" role="status"></p><div id="app"></div>
+<p><small>Salt values are estimates, not medical advice. Your entries stay in this browser.</small></p>
+</main>
+<script>
+const KEY='namak-v1';
+const seed=[['Dal (1 katori)',1.2],['Sabzi (1 katori)',1.2],['Roti (1)',.3],['Paratha (1)',.8],['Plain rice (1 katori)',0],['Sambar (1 katori)',1.5],['Idli (2)',1],['Dosa (1)',1],['Poha (1 plate)',1.5],['Upma (1 plate)',1.5],['Khichdi (1 bowl)',1.8],['Paneer curry (1 katori)',1.5],['Chole or rajma (1 katori)',1.5],['Raita (1 katori)',.5],['Achar (1 tsp)',.7],['Papad (1)',.8],['Namkeen (handful)',.6],['Chutney (1 tbsp)',.4],['Sprinkled salt (pinch)',.4],['Bread (2 slices)',.8],['Instant noodles (1 pack)',2.5],['Pizza (1 slice)',1.3],['Eating-out meal',5]];
+let S={dishes:seed.map(([n,g])=>({n,g})),log:[],done:[]},tab='Today',canSave=true,msg='';
+const valid=d=>d&&Array.isArray(d.dishes)&&Array.isArray(d.log)&&Array.isArray(d.done)&&d.dishes.every(x=>x&&typeof x.n=='string'&&x.g>=0)&&d.log.every(x=>x&&typeof x.n=='string'&&typeof x.d=='string'&&x.g>=0&&x.q>0);
+try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(!valid(d))throw 0;S=d}}catch(e){canSave=false;msg='Saved data could not be read, so new entries will not be saved.'}
+const save=()=>{if(!canSave)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){msg='This browser is not saving entries. Copy a backup before closing.'}};
+const $=s=>document.querySelector(s);
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+let day=key(new Date());
+const f=x=>x.toFixed(1),col=g=>g>5?'var(--hot)':'var(--ok)';
+const sum=a=>a.reduce((t,e)=>t+e.g*e.q,0);
+const on=d=>S.log.filter(e=>e.d==d);
+function periods(n,month){const out=[],now=new Date();for(let i=0;i<n;i++){let a,b;
+if(month){a=new Date(now.getFullYear(),now.getMonth()-i,1);b=new Date(now.getFullYear(),now.getMonth()-i+1,0)}
+else{a=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7-7*i);b=new Date(a.getFullYear(),a.getMonth(),a.getDate()+6)}
+const days=S.done.filter(d=>d>=key(a)&&d<=key(b));
+out.push({a,b,name:month?a.toLocaleDateString('en-IN',{month:'short',year:'numeric'}):'Week of '+a.toLocaleDateString('en-IN',{day:'numeric',month:'short'}),days:days.length,avg:days.length?days.reduce((t,d)=>t+sum(on(d)),0)/days.length:null})}return out}
+function trend(title,list){return '<h2>'+title+'</h2>'+list.map((p,i)=>{const q=list[i+1];const ch=p.avg!=null&&q&&q.avg!=null?' ('+(p.avg>=q.avg?'+':'−')+f(Math.abs(p.avg-q.avg))+' g)':'';
+return '<div class="row"><span>'+p.name+' <small>'+p.days+' complete day'+(p.days==1?'':'s')+'</small>'+(p.avg==null?'':'<div class="bar" style="width:'+Math.min(100,p.avg*8)+'%;background:'+col(p.avg)+'"></div>')+'</span><span>'+(p.avg==null?'<small>no data</small>':f(p.avg)+' g'+ch)+'</span></div>'}).join('')}
+function render(){
+$('nav').innerHTML=['Today','Trends','Dishes','Backup'].map(t=>'<button data-tab="'+t+'" aria-pressed="'+(t==tab)+'">'+t+'</button>').join('');
+$('#warn').textContent=msg;let h='';
+if(tab=='Today'){const es=on(day),t=sum(es);
+h='<input type="date" id="day" aria-label="Day" value="'+day+'" max="'+key(new Date())+'"><p><span class="big" style="color:'+col(t)+'">'+f(t)+' g</span> of salt</p><div class="gauge"><i style="width:'+Math.min(100,t*20)+'%;background:'+col(t)+'"></i></div><p class="m">'+(t>5?f(t-5)+' g over':f(5-t)+' g left')+' of 5 g, about one teaspoon</p>'
++'<h2>Add what you ate</h2><label>Portions <select id="qty">'+[1,.5,1.5,2,3,4].map(q=>'<option>'+q+'</option>').join('')+'</select></label><div class="chips">'+S.dishes.map((d,i)=>'<button data-add="'+i+'">'+esc(d.n)+' <small>'+d.g+' g</small></button>').join('')+'</div><h2>Eaten this day</h2>'
++(es.length?es.map(e=>'<div class="row"><span>'+esc(e.n)+' × '+e.q+'</span><span>'+f(e.g*e.q)+' g</span><button data-del="'+S.log.indexOf(e)+'" aria-label="Remove '+esc(e.n)+'">✕</button></div>').join(''):'<p class="m">Nothing yet. Tap a dish above.</p>')
++'<label><input type="checkbox" id="done" '+(S.done.includes(day)?'checked':'')+'> I have logged everything for this day</label><small>Only ticked days count in trends.</small>'}
+if(tab=='Trends'){const from=new Date();from.setDate(from.getDate()-29);const by={};S.log.filter(e=>e.d>=key(from)).forEach(e=>by[e.n]=(by[e.n]||0)+e.g*e.q);
+const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,3);
+h=trend('Week on week, average per day',periods(8))+trend('Month on month, average per day',periods(6,true))+'<h2>Top salt sources, last 30 days</h2>'+(top.length?top.map(([n,g])=>'<div class="row"><span>'+esc(n)+'</span><span>'+f(g)+' g</span></div>').join(''):'<p class="m">Log a few meals to see these.</p>')}
+if(tab=='Dishes'){h='<h2>Add or update a dish</h2><p class="m">Use the same name to update. 1 teaspoon of salt is about 5 g.</p><label>Name <input id="n"></label><label>How are you entering it? <select id="mode"><option value="g">Salt per portion (g)</option><option value="pot">Home cooking: salt in the pot (g)</option><option value="na">Packet label: sodium per portion (mg)</option></select></label><label>Amount <input id="v" type="number" min="0" step="any"></label><label>Portions the pot makes (home cooking only) <input id="p" type="number" min="1" step="any"></label><button id="saveDish">Save dish</button><h2>Your dishes</h2>'
++S.dishes.map((d,i)=>'<div class="row"><span>'+esc(d.n)+'</span><span>'+d.g+' g</span><button data-rm="'+i+'" aria-label="Delete '+esc(d.n)+'">✕</button></div>').join('')}
+if(tab=='Backup'){h='<h2>Back up</h2><p class="m">Copy this text and keep it somewhere safe, such as a message to yourself.</p><textarea readonly aria-label="Backup text" onfocus="this.select()">'+esc(JSON.stringify(S))+'</textarea><h2>Restore</h2><p class="m">Paste a backup here. It replaces what is on this phone.</p><textarea id="in" aria-label="Paste backup"></textarea><button id="restore">Replace with this backup</button>'}
+$('#app').innerHTML=h}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.tab){tab=d.tab}
+else if(d.add){const x=S.dishes[d.add];S.log.push({d:day,n:x.n,g:x.g,q:+$('#qty').value})}
+else if(d.del){S.log.splice(d.del,1)}
+else if(d.rm){S.dishes.splice(d.rm,1)}
+else if(b.id=='saveDish'){const n=$('#n').value.trim(),m=$('#mode').value,v=$('#v').value,p=+$('#p').value;
+if(!n||v===''||+v<0||(m=='pot'&&!(p>0))){msg='Enter a name, an amount, and for home cooking the number of portions.';$('#warn').textContent=msg;return}
+const g=Math.round((m=='pot'?v/p:m=='na'?v*2.5/1000:+v)*100)/100;const x=S.dishes.find(a=>a.n.toLowerCase()==n.toLowerCase());x?x.g=g:S.dishes.unshift({n,g})}
+else if(b.id=='restore'){try{const r=JSON.parse($('#in').value);if(!valid(r))throw 0;S=r;canSave=true}catch(x){$('#warn').textContent='That text is not a complete backup. Copy all of it and paste again.';return}}
+else return;
+msg='';save();render()});
+document.addEventListener('change',e=>{if(e.target.id=='day'){day=e.target.value||day;render()}
+if(e.target.id=='done'){S.done=S.done.filter(d=>d!=day);if(e.target.checked)S.done.push(day);save();render()}});
+render();
+</script>
+</body>
+</html>
