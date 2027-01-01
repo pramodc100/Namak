@@ -15,74 +15,668 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Bricolage Gr
 main{max-width:30rem;margin:auto;padding:1rem}
 nav{display:flex;gap:.25rem;border-bottom:1px solid var(--line);margin-bottom:1rem}
 button,input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.55rem .7rem;max-width:100%}
-button{cursor:pointer}nav button{flex:1;border:0;background:none;border-radius:0}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
+nav button{flex:1;border:0;background:none;border-radius:0}
 nav button[aria-pressed=true]{border-bottom:3px solid var(--ink);font-weight:700}
 .big{font-size:3.5rem;font-weight:700;line-height:1}
 .gauge{height:1.4rem;background:var(--card);border:1px solid var(--line);border-radius:4px 2rem 2rem 4px;overflow:hidden;margin:.6rem 0}
 .gauge i{display:block;height:100%}
 h2{font-size:1.1rem;margin:1.5rem 0 .5rem}
-.chips{display:flex;flex-wrap:wrap;gap:.4rem}
+.dish-list{display:flex;flex-direction:column;gap:.45rem}
+.dish-card{display:flex;justify-content:space-between;align-items:center;gap:.6rem;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.55rem .75rem}
+.dish-info{flex:1;min-width:0}
+.dish-info strong{display:block;overflow-wrap:anywhere}
+.qty-ctrl{display:flex;align-items:center;gap:.35rem;flex-shrink:0}
+.qty-ctrl button{min-width:2rem;padding:.35rem .55rem;font-weight:700}
+.qty-val{min-width:2.2rem;text-align:center;font-weight:700}
 .row{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.45rem 0;border-bottom:1px solid var(--line)}
 .row span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
 .bar{height:.6rem;border-radius:3px;margin-top:.25rem}
 small,.m{color:var(--mute)}label{display:block;margin:.5rem 0}
 textarea{width:100%;height:6rem}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.75rem;font-size:.9rem}
+.banner{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.75rem;margin:.75rem 0}
+.month-nav{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin:.5rem 0 1rem}
+.auth-box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1.25rem;margin-top:2rem}
+.actions{display:flex;gap:.4rem;align-items:center}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body><main>
-<nav></nav><p id="warn" role="status"></p><div id="app"></div>
-<p><small>Salt values are estimates, not medical advice. Your entries stay in this browser.</small></p>
+<div id="auth-view" hidden></div>
+<div id="app-view" hidden>
+  <div class="topbar">
+    <span id="user-email" class="m"></span>
+    <button type="button" id="logout-btn">Sign out</button>
+  </div>
+  <nav></nav>
+  <p id="warn" role="status"></p>
+  <div id="migrate-box"></div>
+  <div id="app"></div>
+  <p><small>Salt values are estimates, not medical advice. Synced to your Supabase account.</small></p>
+</div>
 </main>
 <script>
-const KEY='namak-v1';
-const seed=[['Dal (1 katori)',1.2],['Sabzi (1 katori)',1.2],['Roti (1)',.3],['Paratha (1)',.8],['Plain rice (1 katori)',0],['Sambar (1 katori)',1.5],['Idli (2)',1],['Dosa (1)',1],['Poha (1 plate)',1.5],['Upma (1 plate)',1.5],['Khichdi (1 bowl)',1.8],['Paneer curry (1 katori)',1.5],['Chole or rajma (1 katori)',1.5],['Raita (1 katori)',.5],['Achar (1 tsp)',.7],['Papad (1)',.8],['Namkeen (handful)',.6],['Chutney (1 tbsp)',.4],['Sprinkled salt (pinch)',.4],['Bread (2 slices)',.8],['Instant noodles (1 pack)',2.5],['Pizza (1 slice)',1.3],['Eating-out meal',5]];
-let S={dishes:seed.map(([n,g])=>({n,g})),log:[],done:[]},tab='Today',canSave=true,msg='';
-const valid=d=>d&&Array.isArray(d.dishes)&&Array.isArray(d.log)&&Array.isArray(d.done)&&d.dishes.every(x=>x&&typeof x.n=='string'&&x.g>=0)&&d.log.every(x=>x&&typeof x.n=='string'&&typeof x.d=='string'&&x.g>=0&&x.q>0);
-try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(!valid(d))throw 0;S=d}}catch(e){canSave=false;msg='Saved data could not be read, so new entries will not be saved.'}
-const save=()=>{if(!canSave)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){msg='This browser is not saving entries. Copy a backup before closing.'}};
-const $=s=>document.querySelector(s);
-const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-let day=key(new Date());
-const f=x=>x.toFixed(1),col=g=>g>5?'var(--hot)':'var(--ok)';
-const sum=a=>a.reduce((t,e)=>t+e.g*e.q,0);
-const on=d=>S.log.filter(e=>e.d==d);
-function periods(n,month){const out=[],now=new Date();for(let i=0;i<n;i++){let a,b;
-if(month){a=new Date(now.getFullYear(),now.getMonth()-i,1);b=new Date(now.getFullYear(),now.getMonth()-i+1,0)}
-else{a=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7-7*i);b=new Date(a.getFullYear(),a.getMonth(),a.getDate()+6)}
-const days=S.done.filter(d=>d>=key(a)&&d<=key(b));
-out.push({a,b,name:month?a.toLocaleDateString('en-IN',{month:'short',year:'numeric'}):'Week of '+a.toLocaleDateString('en-IN',{day:'numeric',month:'short'}),days:days.length,avg:days.length?days.reduce((t,d)=>t+sum(on(d)),0)/days.length:null})}return out}
-function trend(title,list){return '<h2>'+title+'</h2>'+list.map((p,i)=>{const q=list[i+1];const ch=p.avg!=null&&q&&q.avg!=null?' ('+(p.avg>=q.avg?'+':'−')+f(Math.abs(p.avg-q.avg))+' g)':'';
-return '<div class="row"><span>'+p.name+' <small>'+p.days+' complete day'+(p.days==1?'':'s')+'</small>'+(p.avg==null?'':'<div class="bar" style="width:'+Math.min(100,p.avg*8)+'%;background:'+col(p.avg)+'"></div>')+'</span><span>'+(p.avg==null?'<small>no data</small>':f(p.avg)+' g'+ch)+'</span></div>'}).join('')}
-function render(){
-$('nav').innerHTML=['Today','Trends','Dishes','Backup'].map(t=>'<button data-tab="'+t+'" aria-pressed="'+(t==tab)+'">'+t+'</button>').join('');
-$('#warn').textContent=msg;let h='';
-if(tab=='Today'){const es=on(day),t=sum(es);
-h='<input type="date" id="day" aria-label="Day" value="'+day+'" max="'+key(new Date())+'"><p><span class="big" style="color:'+col(t)+'">'+f(t)+' g</span> of salt</p><div class="gauge"><i style="width:'+Math.min(100,t*20)+'%;background:'+col(t)+'"></i></div><p class="m">'+(t>5?f(t-5)+' g over':f(5-t)+' g left')+' of 5 g, about one teaspoon</p>'
-+'<h2>Add what you ate</h2><label>Portions <select id="qty">'+[1,.5,1.5,2,3,4].map(q=>'<option>'+q+'</option>').join('')+'</select></label><div class="chips">'+S.dishes.map((d,i)=>'<button data-add="'+i+'">'+esc(d.n)+' <small>'+d.g+' g</small></button>').join('')+'</div><h2>Eaten this day</h2>'
-+(es.length?es.map(e=>'<div class="row"><span>'+esc(e.n)+' × '+e.q+'</span><span>'+f(e.g*e.q)+' g</span><button data-del="'+S.log.indexOf(e)+'" aria-label="Remove '+esc(e.n)+'">✕</button></div>').join(''):'<p class="m">Nothing yet. Tap a dish above.</p>')
-+'<label><input type="checkbox" id="done" '+(S.done.includes(day)?'checked':'')+'> I have logged everything for this day</label><small>Only ticked days count in trends.</small>'}
-if(tab=='Trends'){const from=new Date();from.setDate(from.getDate()-29);const by={};S.log.filter(e=>e.d>=key(from)).forEach(e=>by[e.n]=(by[e.n]||0)+e.g*e.q);
-const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,3);
-h=trend('Week on week, average per day',periods(8))+trend('Month on month, average per day',periods(6,true))+'<h2>Top salt sources, last 30 days</h2>'+(top.length?top.map(([n,g])=>'<div class="row"><span>'+esc(n)+'</span><span>'+f(g)+' g</span></div>').join(''):'<p class="m">Log a few meals to see these.</p>')}
-if(tab=='Dishes'){h='<h2>Add or update a dish</h2><p class="m">Use the same name to update. 1 teaspoon of salt is about 5 g.</p><label>Name <input id="n"></label><label>How are you entering it? <select id="mode"><option value="g">Salt per portion (g)</option><option value="pot">Home cooking: salt in the pot (g)</option><option value="na">Packet label: sodium per portion (mg)</option></select></label><label>Amount <input id="v" type="number" min="0" step="any"></label><label>Portions the pot makes (home cooking only) <input id="p" type="number" min="1" step="any"></label><button id="saveDish">Save dish</button><h2>Your dishes</h2>'
-+S.dishes.map((d,i)=>'<div class="row"><span>'+esc(d.n)+'</span><span>'+d.g+' g</span><button data-rm="'+i+'" aria-label="Delete '+esc(d.n)+'">✕</button></div>').join('')}
-if(tab=='Backup'){h='<h2>Back up</h2><p class="m">Copy this text and keep it somewhere safe, such as a message to yourself.</p><textarea readonly aria-label="Backup text" onfocus="this.select()">'+esc(JSON.stringify(S))+'</textarea><h2>Restore</h2><p class="m">Paste a backup here. It replaces what is on this phone.</p><textarea id="in" aria-label="Paste backup"></textarea><button id="restore">Replace with this backup</button>'}
-$('#app').innerHTML=h}
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-if(d.tab){tab=d.tab}
-else if(d.add){const x=S.dishes[d.add];S.log.push({d:day,n:x.n,g:x.g,q:+$('#qty').value})}
-else if(d.del){S.log.splice(d.del,1)}
-else if(d.rm){S.dishes.splice(d.rm,1)}
-else if(b.id=='saveDish'){const n=$('#n').value.trim(),m=$('#mode').value,v=$('#v').value,p=+$('#p').value;
-if(!n||v===''||+v<0||(m=='pot'&&!(p>0))){msg='Enter a name, an amount, and for home cooking the number of portions.';$('#warn').textContent=msg;return}
-const g=Math.round((m=='pot'?v/p:m=='na'?v*2.5/1000:+v)*100)/100;const x=S.dishes.find(a=>a.n.toLowerCase()==n.toLowerCase());x?x.g=g:S.dishes.unshift({n,g})}
-else if(b.id=='restore'){try{const r=JSON.parse($('#in').value);if(!valid(r))throw 0;S=r;canSave=true}catch(x){$('#warn').textContent='That text is not a complete backup. Copy all of it and paste again.';return}}
-else return;
-msg='';save();render()});
-document.addEventListener('change',e=>{if(e.target.id=='day'){day=e.target.value||day;render()}
-if(e.target.id=='done'){S.done=S.done.filter(d=>d!=day);if(e.target.checked)S.done.push(day);save();render()}});
-render();
+const SUPABASE_URL = 'https://yghfozuqvpmoocjvrluv.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_UYuTU9DJz8UNY1qK-q6y5g_z4hb9Syd';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+const LEGACY_KEY = 'namak-v1';
+const seed = [
+  ['Dal (1 katori)',1.2],['Sabzi (1 katori)',1.2],['Roti (1)',.3],['Paratha (1)',.8],
+  ['Plain rice (1 katori)',0],['Sambar (1 katori)',1.5],['Idli (2)',1],['Dosa (1)',1],
+  ['Poha (1 plate)',1.5],['Upma (1 plate)',1.5],['Khichdi (1 bowl)',1.8],['Paneer curry (1 katori)',1.5],
+  ['Chole or rajma (1 katori)',1.5],['Raita (1 katori)',.5],['Achar (1 tsp)',.7],['Papad (1)',.8],
+  ['Namkeen (handful)',.6],['Chutney (1 tbsp)',.4],['Sprinkled salt (pinch)',.4],['Bread (2 slices)',.8],
+  ['Instant noodles (1 pack)',2.5],['Pizza (1 slice)',1.3],['Eating-out meal',5]
+];
+
+let user = null;
+let S = { dishes: [], log: [], done: [] };
+let tab = 'Today';
+let msg = '';
+let otpSentTo = '';
+let busy = false;
+let monthOffset = 0; // 0 = current month, -1 = previous month, etc.
+let pendingMigration = null;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+const key = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+let day = key(new Date());
+const f = x => Number(x).toFixed(1);
+const col = g => g > 5 ? 'var(--hot)' : 'var(--ok)';
+const sum = a => a.reduce((t, e) => t + Number(e.g) * Number(e.q), 0);
+const on = d => S.log.filter(e => e.d === d);
+
+const validBackup = d =>
+  d && Array.isArray(d.dishes) && Array.isArray(d.log) && Array.isArray(d.done) &&
+  d.dishes.every(x => x && typeof x.n === 'string' && Number(x.g) >= 0) &&
+  d.log.every(x => x && typeof x.n === 'string' && typeof x.d === 'string' && Number(x.g) >= 0 && Number(x.q) > 0);
+
+function setMsg(text) {
+  msg = text || '';
+  const el = $('#warn');
+  if (el) el.textContent = msg;
+}
+
+function migFlagKey() {
+  return user ? 'namak-migrated-' + user.id : null;
+}
+
+function checkLegacyMigration() {
+  pendingMigration = null;
+  if (!user) return;
+  const flag = migFlagKey();
+  if (localStorage.getItem(flag) === '1') return;
+  try {
+    const raw = localStorage.getItem(LEGACY_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (validBackup(parsed) && (parsed.dishes.length || parsed.log.length || parsed.done.length)) {
+      pendingMigration = parsed;
+    }
+  } catch (_) {}
+}
+
+async function ensureProfile() {
+  const { error } = await sb.from('profiles').upsert(
+    { id: user.id, email: user.email },
+    { onConflict: 'id' }
+  );
+  if (error) console.warn('Profile upsert:', error.message);
+}
+
+async function seedDefaultDishes() {
+  const rows = seed.map(([name, salt_per_portion]) => ({
+    user_id: user.id,
+    name,
+    salt_per_portion
+  }));
+  const { error } = await sb.from('dishes').insert(rows);
+  if (error) throw error;
+}
+
+async function loadCloudData() {
+  busy = true;
+  setMsg('Loading your cloud data...');
+  try {
+    await ensureProfile();
+
+    const [dishesRes, logsRes, doneRes] = await Promise.all([
+      sb.from('dishes').select('id,name,salt_per_portion,created_at').order('created_at', { ascending: true }),
+      sb.from('food_logs').select('id,dish_id,dish_name,log_date,salt_per_portion,quantity,created_at').order('created_at', { ascending: true }),
+      sb.from('completed_days').select('id,log_date').order('log_date', { ascending: false })
+    ]);
+
+    if (dishesRes.error) throw dishesRes.error;
+    if (logsRes.error) throw logsRes.error;
+    if (doneRes.error) throw doneRes.error;
+
+    if (!dishesRes.data.length) {
+      await seedDefaultDishes();
+      const fresh = await sb.from('dishes').select('id,name,salt_per_portion,created_at').order('created_at', { ascending: true });
+      if (fresh.error) throw fresh.error;
+      S.dishes = fresh.data.map(r => ({ id: r.id, n: r.name, g: Number(r.salt_per_portion) }));
+    } else {
+      S.dishes = dishesRes.data.map(r => ({ id: r.id, n: r.name, g: Number(r.salt_per_portion) }));
+    }
+
+    S.log = logsRes.data.map(r => ({
+      id: r.id,
+      dish_id: r.dish_id,
+      n: r.dish_name,
+      d: r.log_date,
+      g: Number(r.salt_per_portion),
+      q: Number(r.quantity)
+    }));
+
+    S.done = doneRes.data.map(r => r.log_date);
+    checkLegacyMigration();
+    setMsg('');
+  } catch (err) {
+    setMsg('Could not load data: ' + (err.message || err));
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+function groupDayLogs(dayStr) {
+  const map = new Map();
+  for (const e of S.log) {
+    if (e.d !== dayStr) continue;
+    const k = (e.dish_id || e.n.toLowerCase()) + '|' + Number(e.g);
+    if (!map.has(k)) {
+      map.set(k, {
+        key: k,
+        dish_id: e.dish_id || null,
+        n: e.n,
+        g: Number(e.g),
+        q: 0,
+        ids: []
+      });
+    }
+    const item = map.get(k);
+    item.q += Number(e.q);
+    if (e.id) item.ids.push(e.id);
+  }
+  return Array.from(map.values());
+}
+
+function dishQtyForDay(dish, dayStr) {
+  return S.log
+    .filter(e => e.d === dayStr && ((dish.id && e.dish_id === dish.id) || (!dish.id && e.n === dish.n)))
+    .reduce((t, e) => t + Number(e.q), 0);
+}
+
+async function setDishQtyForDay(dish, dayStr, nextQty) {
+  const clamped = Math.max(0, Math.round(nextQty * 100) / 100);
+  const matching = S.log.filter(e =>
+    e.d === dayStr && ((dish.id && e.dish_id === dish.id) || (!dish.id && e.n === dish.n))
+  );
+
+  // Remove existing entries for this dish on this day
+  const idsToDelete = matching.map(m => m.id).filter(Boolean);
+  if (idsToDelete.length) {
+    const { error } = await sb.from('food_logs').delete().in('id', idsToDelete);
+    if (error) { setMsg('Update failed: ' + error.message); return; }
+  }
+  S.log = S.log.filter(e => !matching.includes(e));
+
+  if (clamped > 0) {
+    const row = {
+      user_id: user.id,
+      dish_id: dish.id || null,
+      dish_name: dish.n,
+      log_date: dayStr,
+      salt_per_portion: Number(dish.g),
+      quantity: clamped
+    };
+    const { data, error } = await sb.from('food_logs').insert(row).select().single();
+    if (error) { setMsg('Save failed: ' + error.message); return; }
+    S.log.push({
+      id: data.id,
+      dish_id: data.dish_id,
+      n: data.dish_name,
+      d: data.log_date,
+      g: Number(data.salt_per_portion),
+      q: Number(data.quantity)
+    });
+  }
+  setMsg('');
+  render();
+}
+
+async function adjustGroupedItem(groupKey, delta) {
+  const groups = groupDayLogs(day);
+  const grp = groups.find(x => x.key === groupKey);
+  if (!grp) return;
+  const nextQty = Math.max(0, Math.round((grp.q + delta) * 100) / 100);
+  const idsToDelete = grp.ids.filter(Boolean);
+  if (idsToDelete.length) {
+    const { error } = await sb.from('food_logs').delete().in('id', idsToDelete);
+    if (error) { setMsg('Update failed: ' + error.message); return; }
+  }
+  S.log = S.log.filter(e => !grp.ids.includes(e.id));
+
+  if (nextQty > 0) {
+    const row = {
+      user_id: user.id,
+      dish_id: grp.dish_id,
+      dish_name: grp.n,
+      log_date: day,
+      salt_per_portion: grp.g,
+      quantity: nextQty
+    };
+    const { data, error } = await sb.from('food_logs').insert(row).select().single();
+    if (error) { setMsg('Save failed: ' + error.message); return; }
+    S.log.push({
+      id: data.id,
+      dish_id: data.dish_id,
+      n: data.dish_name,
+      d: data.log_date,
+      g: Number(data.salt_per_portion),
+      q: Number(data.quantity)
+    });
+  }
+  setMsg('');
+  render();
+}
+
+function periodsWeeks(n) {
+  const out = [], now = new Date();
+  for (let i = 0; i < n; i++) {
+    const a = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7 - 7 * i);
+    const b = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 6);
+    const days = S.done.filter(d => d >= key(a) && d <= key(b));
+    out.push({
+      a, b,
+      name: 'Week of ' + a.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+      days: days.length,
+      avg: days.length ? days.reduce((t, d) => t + sum(on(d)), 0) / days.length : null
+    });
+  }
+  return out;
+}
+
+function monthSummary(offset) {
+  const now = new Date();
+  const a = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+  const b = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
+  const startKey = key(a), endKey = key(b);
+  const doneDays = S.done.filter(d => d >= startKey && d <= endKey);
+  const avg = doneDays.length ? doneDays.reduce((t, d) => t + sum(on(d)), 0) / doneDays.length : null;
+  const byDish = {};
+  S.log.filter(e => e.d >= startKey && e.d <= endKey).forEach(e => {
+    byDish[e.n] = (byDish[e.n] || 0) + Number(e.g) * Number(e.q);
+  });
+  const top = Object.entries(byDish).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  return {
+    label: a.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+    days: doneDays.length,
+    avg,
+    top
+  };
+}
+
+function trend(title, list) {
+  return '<h2>' + title + '</h2>' + list.map((p, i) => {
+    const q = list[i + 1];
+    const ch = p.avg != null && q && q.avg != null ? ' (' + (p.avg >= q.avg ? '+' : '−') + f(Math.abs(p.avg - q.avg)) + ' g)' : '';
+    return '<div class="row"><span>' + p.name + ' <small>' + p.days + ' complete day' + (p.days === 1 ? '' : 's') + '</small>' +
+      (p.avg == null ? '' : '<div class="bar" style="width:' + Math.min(100, p.avg * 8) + '%;background:' + col(p.avg) + '"></div>') +
+      '</span><span>' + (p.avg == null ? '<small>no data</small>' : f(p.avg) + ' g' + ch) + '</span></div>';
+  }).join('');
+}
+
+function renderAuth() {
+  $('#app-view').hidden = true;
+  const el = $('#auth-view');
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="auth-box">
+      <h1 style="margin:0 0 .35rem">Namak</h1>
+      <p class="m">Sign in with your email to sync your salt log across devices.</p>
+      <label>Email address
+        <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" value="${esc(otpSentTo)}">
+      </label>
+      <button type="button" id="send-otp">Send login code / link</button>
+      <div id="otp-step" ${otpSentTo ? '' : 'hidden'} style="margin-top:1rem">
+        <label>6-digit verification code (if emailed)
+          <input id="auth-otp" inputmode="numeric" maxlength="8" placeholder="123456">
+        </label>
+        <button type="button" id="verify-otp">Verify code</button>
+      </div>
+      <p id="auth-msg" class="m" role="status" style="margin-top:.75rem"></p>
+    </div>
+  `;
+}
+
+function renderMigrationBanner() {
+  const box = $('#migrate-box');
+  if (!pendingMigration) { box.innerHTML = ''; return; }
+  box.innerHTML = `
+    <div class="banner">
+      <strong>Found local Namak backup (<code>${LEGACY_KEY}</code>)</strong>
+      <p class="m" style="margin:.35rem 0 .6rem">Import ${pendingMigration.dishes.length} dishes, ${pendingMigration.log.length} log entries, and ${pendingMigration.done.length} completed days into this account once?</p>
+      <div class="actions">
+        <button type="button" id="run-migrate">Import once</button>
+        <button type="button" id="skip-migrate">Dismiss</button>
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  if (!user) { renderAuth(); return; }
+  $('#auth-view').hidden = true;
+  $('#app-view').hidden = false;
+  $('#user-email').textContent = user.email || '';
+  renderMigrationBanner();
+
+  $('nav').innerHTML = ['Today', 'Trends', 'Dishes', 'Backup']
+    .map(t => '<button type="button" data-tab="' + t + '" aria-pressed="' + (t === tab) + '">' + t + '</button>')
+    .join('');
+  $('#warn').textContent = msg;
+
+  let h = '';
+  if (tab === 'Today') {
+    const es = on(day), t = sum(es), grouped = groupDayLogs(day);
+    h += '<input type="date" id="day" aria-label="Day" value="' + day + '" max="' + key(new Date()) + '">';
+    h += '<p><span class="big" style="color:' + col(t) + '">' + f(t) + ' g</span> of salt</p>';
+    h += '<div class="gauge"><i style="width:' + Math.min(100, t * 20) + '%;background:' + col(t) + '"></i></div>';
+    h += '<p class="m">' + (t > 5 ? f(t - 5) + ' g over' : f(5 - t) + ' g left') + ' of 5 g, about one teaspoon</p>';
+
+    h += '<h2>Add what you ate</h2><div class="dish-list">';
+    h += S.dishes.map((d, i) => {
+      const q = dishQtyForDay(d, day);
+      return '<div class="dish-card"><div class="dish-info"><strong>' + esc(d.n) + '</strong><small>' + f(d.g) + ' g / portion</small></div>' +
+        '<div class="qty-ctrl">' +
+        '<button type="button" data-dstep="' + i + '" data-delta="-1" ' + (q <= 0 || busy ? 'disabled' : '') + ' aria-label="Decrease ' + esc(d.n) + '">−</button>' +
+        '<span class="qty-val">' + q + '</span>' +
+        '<button type="button" data-dstep="' + i + '" data-delta="1" ' + (busy ? 'disabled' : '') + ' aria-label="Increase ' + esc(d.n) + '">+</button>' +
+        '</div></div>';
+    }).join('');
+    h += '</div>';
+
+    h += '<h2>Eaten this day</h2>';
+    if (grouped.length) {
+      h += grouped.map(g =>
+        '<div class="row"><span>' + esc(g.n) + ' × ' + g.q + '</span>' +
+        '<div class="actions"><span>' + f(g.g * g.q) + ' g</span>' +
+        '<button type="button" data-gkey="' + esc(g.key) + '" data-delta="-1" aria-label="Decrease ' + esc(g.n) + '">−</button>' +
+        '<button type="button" data-gkey="' + esc(g.key) + '" data-delta="1" aria-label="Increase ' + esc(g.n) + '">+</button>' +
+        '<button type="button" data-grm="' + esc(g.key) + '" aria-label="Remove ' + esc(g.n) + '">✕</button></div></div>'
+      ).join('');
+    } else {
+      h += '<p class="m">Nothing yet. Tap + on a dish above.</p>';
+    }
+
+    h += '<label><input type="checkbox" id="done" ' + (S.done.includes(day) ? 'checked' : '') + '> I have logged everything for this day</label><small>Only ticked days count in trends.</small>';
+  }
+
+  if (tab === 'Trends') {
+    const ms = monthSummary(monthOffset);
+    const from = new Date(); from.setDate(from.getDate() - 29);
+    const by = {};
+    S.log.filter(e => e.d >= key(from)).forEach(e => { by[e.n] = (by[e.n] || 0) + Number(e.g) * Number(e.q); });
+    const top30 = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 3);
+
+    h += '<h2>Monthly overview</h2>';
+    h += '<div class="month-nav">' +
+      '<button type="button" id="prev-month">← Previous</button>' +
+      '<strong>' + esc(ms.label) + '</strong>' +
+      '<button type="button" id="next-month" ' + (monthOffset >= 0 ? 'disabled' : '') + '>Next →</button>' +
+      '</div>';
+    h += '<div class="row"><span>Monthly average</span><span>' + (ms.avg == null ? '<small>no completed days</small>' : f(ms.avg) + ' g/day') + '</span></div>';
+    h += '<div class="row"><span>Completed days</span><span>' + ms.days + '</span></div>';
+    h += '<h3 style="font-size:1rem;margin:.9rem 0 .35rem">Top salt sources (' + esc(ms.label) + ')</h3>';
+    h += ms.top.length
+      ? ms.top.map(([n, g]) => '<div class="row"><span>' + esc(n) + '</span><span>' + f(g) + ' g</span></div>').join('')
+      : '<p class="m">No logs in this month yet.</p>';
+
+    h += trend('Week on week, average per day', periodsWeeks(8));
+    h += '<h2>Top salt sources, last 30 days</h2>' +
+      (top30.length ? top30.map(([n, g]) => '<div class="row"><span>' + esc(n) + '</span><span>' + f(g) + ' g</span></div>').join('') : '<p class="m">Log a few meals to see these.</p>');
+  }
+
+  if (tab === 'Dishes') {
+    h += '<h2>Add or update a dish</h2><p class="m">Use the same name to update. 1 teaspoon of salt is about 5 g. Updating a dish keeps historical logs unchanged.</p>' +
+      '<label>Name <input id="n"></label>' +
+      '<label>How are you entering it? <select id="mode"><option value="g">Salt per portion (g)</option><option value="pot">Home cooking: salt in the pot (g)</option><option value="na">Packet label: sodium per portion (mg)</option></select></label>' +
+      '<label>Amount <input id="v" type="number" min="0" step="any"></label>' +
+      '<label>Portions the pot makes (home cooking only) <input id="p" type="number" min="1" step="any"></label>' +
+      '<button type="button" id="saveDish">Save dish</button>' +
+      '<h2>Your dishes</h2>' +
+      S.dishes.map((d, i) => '<div class="row"><span>' + esc(d.n) + '</span><span>' + f(d.g) + ' g</span><button type="button" data-rm="' + i + '" aria-label="Delete ' + esc(d.n) + '">✕</button></div>').join('');
+  }
+
+  if (tab === 'Backup') {
+    const payload = JSON.stringify({ dishes: S.dishes.map(({ n, g }) => ({ n, g })), log: S.log.map(({ n, d, g, q }) => ({ n, d, g, q })), done: S.done });
+    h += '<h2>Back up</h2><p class="m">Copy this JSON backup to keep a personal copy.</p><textarea readonly aria-label="Backup text" onfocus="this.select()">' + esc(payload) + '</textarea>' +
+      '<h2>Restore</h2><p class="m">Paste a backup JSON here to replace your cloud dishes, logs, and completed days.</p><textarea id="in" aria-label="Paste backup"></textarea><button type="button" id="restore">Replace with this backup</button>';
+  }
+
+  $('#app').innerHTML = h;
+}
+
+async function replaceCloudWithBackup(r) {
+  busy = true;
+  setMsg('Restoring backup to cloud...');
+  try {
+    await Promise.all([
+      sb.from('food_logs').delete().eq('user_id', user.id),
+      sb.from('dishes').delete().eq('user_id', user.id),
+      sb.from('completed_days').delete().eq('user_id', user.id)
+    ]);
+
+    const dishRows = r.dishes.map(d => ({ user_id: user.id, name: d.n, salt_per_portion: Number(d.g) }));
+    let insertedDishes = [];
+    if (dishRows.length) {
+      const res = await sb.from('dishes').insert(dishRows).select();
+      if (res.error) throw res.error;
+      insertedDishes = res.data;
+    }
+
+    const byName = new Map(insertedDishes.map(d => [d.name.toLowerCase(), d.id]));
+    const logRows = r.log.map(e => ({
+      user_id: user.id,
+      dish_id: byName.get(String(e.n).toLowerCase()) || null,
+      dish_name: e.n,
+      log_date: e.d,
+      salt_per_portion: Number(e.g),
+      quantity: Number(e.q)
+    }));
+    if (logRows.length) {
+      const res = await sb.from('food_logs').insert(logRows);
+      if (res.error) throw res.error;
+    }
+
+    const uniqueDays = Array.from(new Set(r.done));
+    if (uniqueDays.length) {
+      const res = await sb.from('completed_days').insert(uniqueDays.map(d => ({ user_id: user.id, log_date: d })));
+      if (res.error) throw res.error;
+    }
+
+    await loadCloudData();
+    setMsg('Backup restored.');
+  } catch (err) {
+    setMsg('Restore failed: ' + (err.message || err));
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b || busy) return;
+
+  if (b.id === 'send-otp') {
+    const email = ($('#auth-email')?.value || '').trim();
+    if (!email) { $('#auth-msg').textContent = 'Enter your email address.'; return; }
+    const { error } = await sb.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: window.location.origin + window.location.pathname }
+    });
+    if (error) { $('#auth-msg').textContent = error.message; return; }
+    otpSentTo = email;
+    renderAuth();
+    $('#auth-msg').textContent = 'Code / magic link sent to ' + email + '. Check inbox or spam.';
+    return;
+  }
+
+  if (b.id === 'verify-otp') {
+    const token = ($('#auth-otp')?.value || '').trim();
+    if (!otpSentTo || !token) { $('#auth-msg').textContent = 'Enter the 6-digit code.'; return; }
+    const { error } = await sb.auth.verifyOtp({ email: otpSentTo, token, type: 'email' });
+    if (error) { $('#auth-msg').textContent = error.message; return; }
+    return;
+  }
+
+  if (b.id === 'logout-btn') {
+    await sb.auth.signOut();
+    return;
+  }
+
+  if (b.id === 'run-migrate' && pendingMigration) {
+    await replaceCloudWithBackup(pendingMigration);
+    localStorage.setItem(migFlagKey(), '1');
+    pendingMigration = null;
+    setMsg('Local backup imported once.');
+    render();
+    return;
+  }
+
+  if (b.id === 'skip-migrate') {
+    localStorage.setItem(migFlagKey(), '1');
+    pendingMigration = null;
+    render();
+    return;
+  }
+
+  if (b.id === 'prev-month') { monthOffset -= 1; render(); return; }
+  if (b.id === 'next-month') { if (monthOffset < 0) { monthOffset += 1; render(); } return; }
+
+  const d = b.dataset;
+  if (d.tab) { tab = d.tab; setMsg(''); render(); return; }
+
+  if (d.dstep !== undefined) {
+    const dish = S.dishes[+d.dstep];
+    if (!dish) return;
+    const current = dishQtyForDay(dish, day);
+    await setDishQtyForDay(dish, day, current + Number(d.delta));
+    return;
+  }
+
+  if (d.gkey !== undefined) {
+    await adjustGroupedItem(d.gkey, Number(d.delta));
+    return;
+  }
+
+  if (d.grm !== undefined) {
+    const grp = groupDayLogs(day).find(x => x.key === d.grm);
+    if (!grp) return;
+    const ids = grp.ids.filter(Boolean);
+    if (ids.length) {
+      const { error } = await sb.from('food_logs').delete().in('id', ids);
+      if (error) { setMsg('Delete failed: ' + error.message); return; }
+    }
+    S.log = S.log.filter(x => !grp.ids.includes(x.id));
+    setMsg('');
+    render();
+    return;
+  }
+
+  if (d.rm !== undefined) {
+    const dish = S.dishes[+d.rm];
+    if (!dish) return;
+    if (dish.id) {
+      const { error } = await sb.from('dishes').delete().eq('id', dish.id);
+      if (error) { setMsg('Delete failed: ' + error.message); return; }
+    }
+    S.dishes.splice(+d.rm, 1);
+    setMsg('');
+    render();
+    return;
+  }
+
+  if (b.id === 'saveDish') {
+    const n = $('#n').value.trim(), m = $('#mode').value, v = $('#v').value, p = +$('#p').value;
+    if (!n || v === '' || +v < 0 || (m === 'pot' && !(p > 0))) {
+      setMsg('Enter a name, an amount, and for home cooking the number of portions.');
+      return;
+    }
+    const g = Math.round((m === 'pot' ? v / p : m === 'na' ? v * 2.5 / 1000 : +v) * 100) / 100;
+    const existing = S.dishes.find(a => a.n.toLowerCase() === n.toLowerCase());
+    if (existing && existing.id) {
+      const { error } = await sb.from('dishes').update({ salt_per_portion: g }).eq('id', existing.id);
+      if (error) { setMsg('Update failed: ' + error.message); return; }
+      existing.g = g;
+    } else {
+      const { data, error } = await sb.from('dishes')
+        .insert({ user_id: user.id, name: n, salt_per_portion: g })
+        .select().single();
+      if (error) { setMsg('Save failed: ' + error.message); return; }
+      S.dishes.unshift({ id: data.id, n: data.name, g: Number(data.salt_per_portion) });
+    }
+    setMsg('');
+    render();
+    return;
+  }
+
+  if (b.id === 'restore') {
+    try {
+      const r = JSON.parse($('#in').value);
+      if (!validBackup(r)) throw 0;
+      await replaceCloudWithBackup(r);
+    } catch (_) {
+      setMsg('That text is not a complete backup. Copy all of it and paste again.');
+    }
+  }
+});
+
+document.addEventListener('change', async e => {
+  if (e.target.id === 'day') {
+    day = e.target.value || day;
+    render();
+  }
+  if (e.target.id === 'done' && user) {
+    if (e.target.checked) {
+      const { error } = await sb.from('completed_days').upsert(
+        { user_id: user.id, log_date: day },
+        { onConflict: 'user_id,log_date' }
+      );
+      if (error) { setMsg('Could not mark day complete: ' + error.message); return; }
+      if (!S.done.includes(day)) S.done.push(day);
+    } else {
+      const { error } = await sb.from('completed_days').delete().eq('user_id', user.id).eq('log_date', day);
+      if (error) { setMsg('Could not unmark day: ' + error.message); return; }
+      S.done = S.done.filter(d => d !== day);
+    }
+    setMsg('');
+    render();
+  }
+});
+
+sb.auth.onAuthStateChange(async (_event, session) => {
+  user = session?.user || null;
+  if (user) {
+    await loadCloudData();
+  } else {
+    S = { dishes: [], log: [], done: [] };
+    pendingMigration = null;
+    renderAuth();
+  }
+});
+
+(async () => {
+  const { data: { session } } = await sb.auth.getSession();
+  user = session?.user || null;
+  if (user) await loadCloudData();
+  else renderAuth();
+})();
 </script>
 </body>
 </html>
